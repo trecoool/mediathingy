@@ -1,0 +1,76 @@
+# Signed arm64 APK, uploaded as the "apk" artifact.
+name: android
+
+on:
+  push:
+    branches: [main]
+    paths: ["ui/**", "core/**", "src-tauri/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TAURI_CLI: 2.13.1
+  TAURI_CLI_SHA256: a7ce5f42f83c7c6d943b64497969a36d496ca7a10f5be1c4e231e4c29684a245
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: cargo-${{ hashFiles('src-tauri/Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            cargo-${{ hashFiles('src-tauri/Cargo.lock') }}-
+            cargo-
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('src-tauri/gen/android/**/*.gradle*', 'src-tauri/gen/android/gradle/wrapper/*.properties', 'src-tauri/Cargo.lock') }}
+
+      - name: Tools
+        run: |
+          curl -fsSL "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$TAURI_CLI/cargo-tauri-x86_64-unknown-linux-gnu.tgz" -o "$RUNNER_TEMP/cli.tgz"
+          echo "$TAURI_CLI_SHA256  $RUNNER_TEMP/cli.tgz" | sha256sum -c
+          tar xzf "$RUNNER_TEMP/cli.tgz" -C ~/.cargo/bin
+          rustup target add aarch64-linux-android
+
+      - name: Signing key
+        env:
+          KEY: ${{ secrets.ANDROID_KEY_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          base64 -d <<< "$KEY" > "$RUNNER_TEMP/release.p12"
+          printf 'keyAlias=mediathingy\npassword=%s\nstoreFile=%s\n' "$PASSWORD" "$RUNNER_TEMP/release.p12" > src-tauri/gen/android/keystore.properties
+
+      - name: Build
+        run: |
+          export NDK_HOME="$ANDROID_NDK_HOME"
+          cargo tauri android build --ci --apk --target aarch64 -- --locked
+
+      - name: Check and collect
+        run: |
+          apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*release.apk')
+          "$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner" verify --print-certs "$apk" | grep SHA-256
+          mkdir out && cp "$apk" out/mediathingy.apk && ls -l out && unzip -lv out/mediathingy.apk '*.so'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apk
+          path: out/mediathingy.apk
+          retention-days: 14

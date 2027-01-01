@@ -1,0 +1,25 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Mediathingy",
+  "identifier": "io.github.trecoool.mediathingy",
+  "version": "0.1.0",
+  "build": { "frontendDist": "../ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "create": false, "title": "Mediathingy", "width": 1100, "height": 800 }],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: art: http://art.localhost; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb"],
+    "publisher": "trecoool",
+    "license": "GPL-3.0-only",
+    "category": "Video",
+    "shortDescription": "Choose the films and shows that Syncthing brings to this device",
+    "longDescription": "Browse a media library that lives on another device, tick what you want, and let Syncthing bring it to you.",
+    "linux": { "deb": { "depends": ["xdg-utils"], "files": { "/usr/share/doc/mediathingy/copyright": "../LICENSE" } } },
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico", "icons/icon.icns", "icons/icon.png"]
+  }
+}

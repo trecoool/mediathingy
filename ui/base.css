@@ -1,0 +1,66 @@
+/* Colours, type, controls and messages shared by every screen. */
+:root {
+  color-scheme: dark light;
+  --bg: #101617; --panel: #1a2223; --line: #2a3536; --edge: #6b7a79;
+  --text: #e7ecea; --dim: #9dabaa; --accent: #9b86e6; --on-accent: #000;
+  --side: 14px;
+  --top: env(safe-area-inset-top, 0px); --bottom: env(safe-area-inset-bottom, 0px); --foot: var(--bottom);
+  --left: max(var(--side), env(safe-area-inset-left, 0px)); --right: max(var(--side), env(safe-area-inset-right, 0px));
+}
+/* Some WebViews draw under the system bars and report no inset. */
+:root.android { --top: max(env(safe-area-inset-top, 0px), 2.5rem); --bottom: max(env(safe-area-inset-bottom, 0px), 1.5rem) }
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f2f5f3; --panel: #e2e8e5; --line: #cfd7d4; --edge: #74827f;
+    --text: #17201f; --dim: #51605d; --accent: #6c5ea1; --on-accent: #fff;
+  }
+}
+@media (min-width: 700px) { :root { --side: 28px } }
+@media (min-width: 1400px) { :root { --side: 44px } }
+
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scrollbar-color: var(--edge) transparent }
+body { margin: 0; color: var(--text); font: 1rem/1.5 system-ui, sans-serif; -webkit-tap-highlight-color: transparent; overflow-anchor: none }
+/* Keeps scrolled content out from under the system bar. */
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--top); background: var(--bg); z-index: 5 }
+h1, h2, p, ul, dl, dd { margin: 0; padding: 0 }
+ul { list-style: none }
+a { color: inherit; text-decoration: none }
+button, input, select { font: inherit; color: inherit }
+button, select, summary { cursor: pointer }
+summary { list-style: none }
+summary::-webkit-details-marker { display: none }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
+h1:focus { outline: none }
+:root.pointer * { outline: none !important }
+
+.poster { display: grid; position: relative; width: 100%; aspect-ratio: 2/3; border-radius: 5px; overflow: hidden; background: var(--panel) }
+.poster > * { grid-area: 1/1 }
+.poster-image { width: 100%; height: 100%; min-height: 0; object-fit: cover; position: absolute; inset: 0 }
+
+.button, #notice button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 1.1rem; border: 1px solid var(--edge); border-radius: 8px; background: none; font-weight: 600 }
+.actions > .button:first-child, .button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent) }
+.message { max-width: 34rem; padding: 12vh var(--right) 3rem var(--left) }
+.message h2 { font-size: 1.4rem; line-height: 1.25 }
+.message p { margin-top: .6rem; color: var(--dim); overflow-wrap: anywhere }
+.actions { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1.5rem }
+.waiting { padding: 12vh var(--right) 3rem var(--left); color: var(--dim); animation: appear .2s .25s both }
+@keyframes appear { from { opacity: 0 } }
+
+button[aria-busy="true"] { opacity: .55; cursor: progress }
+.button:disabled { opacity: .45; cursor: default }
+.trouble { padding: .7rem .9rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); overflow-wrap: anywhere }
+.trouble:empty { display: none }
+.trouble .button { display: block; margin-top: .6rem }
+progress { appearance: none; display: block; width: 100%; height: .5rem; border: 0; border-radius: 4px; overflow: hidden; background: var(--line) }
+progress::-webkit-progress-bar { background: var(--line) }
+progress::-webkit-progress-value { background: var(--accent) }
+progress::-moz-progress-bar { background: var(--accent) }
+
+#notice { position: fixed; z-index: 6; left: var(--left); right: var(--right); bottom: calc(var(--foot) + 14px); margin: 0 auto; width: fit-content; max-width: 40rem; display: flex; align-items: center; gap: 1rem; padding: .5rem .5rem .5rem 1rem; border-radius: 10px; background: var(--text); color: var(--bg); box-shadow: 0 4px 20px #0006 }
+#notice p { overflow-wrap: anywhere; font-size: .925rem; line-height: 1.4 }
+#notice button { border-color: transparent; padding: 0 .8rem; text-decoration: underline; text-underline-offset: 3px }
+#notice button:focus-visible { outline-color: var(--bg); outline-offset: -4px }
+
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0s !important; animation-delay: 0s !important; transition: none !important } }

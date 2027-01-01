@@ -1,0 +1,14 @@
+target/
+node_modules/
+dist/
+.gradle/
+build/
+*.apk
+*.aab
+*.keystore
+*.jks
+keystore.properties
+local.properties
+.env
+ui-tests/out/
+ui-tests/__pycache__/

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Mediathingy</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="library.css">
+<link rel="stylesheet" href="title.css">
+<link rel="stylesheet" href="ticks.css">
+<link rel="stylesheet" href="settings.css">
+<script src="app.js" type="module"></script>
+</head>
+<body>
+<main id="library">
+  <div id="above"></div>
+  <header class="head" id="head">
+    <div class="which">
+      <h1>Mediathingy</h1>
+      <p id="count" role="status"></p>
+    </div>
+    <div class="icons">
+      <button type="button" id="check" title="Check for changes" aria-label="Check for changes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.6M20 3.6v5h-5"/></svg></button>
+      <details class="menu" id="sort" name="menu" hidden>
+        <summary title="Sort"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 19V5M3.5 9l4-4 4 4M16.5 5v14M12.5 15l4 4 4-4"/></svg></summary>
+        <div class="menu-items"></div>
+      </details>
+      <a href="#/:queue" id="queue" title="Queue" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg><span></span></a>
+      <a href="#/:settings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M9.9 5.3L10.3 2.6L13.7 2.6L14.1 5.3L15.3 5.8L17.5 4.1L19.9 6.5L18.2 8.7L18.7 9.9L21.4 10.3L21.4 13.7L18.7 14.1L18.2 15.3L19.9 17.5L17.5 19.9L15.3 18.2L14.1 18.7L13.7 21.4L10.3 21.4L9.9 18.7L8.7 18.2L6.5 19.9L4.1 17.5L5.8 15.3L5.3 14.1L2.6 13.7L2.6 10.3L5.3 9.9L5.8 8.7L4.1 6.5L6.5 4.1L8.7 5.8z"/></svg></a>
+    </div>
+    <div class="find" id="find" hidden>
+      <input id="search" type="search" placeholder="Search titles" aria-label="Search titles" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="button" id="clear" aria-label="Clear search" hidden></button>
+    </div>
+    <div id="fetching" role="progressbar" aria-label="Checking for changes"></div>
+  </header>
+  <details class="menu" id="libraries" name="menu" hidden>
+    <summary><span id="name"></span></summary>
+    <div class="menu-items"></div>
+  </details>
+  <div id="results">
+    <p id="problem" class="trouble" role="status"></p>
+    <p id="arriving" class="trouble"></p>
+    <div id="titles">
+      <section id="own" hidden>
+        <h2>On this device</h2>
+        <div id="here" class="grid" role="list" aria-label="On this device"></div>
+      </section>
+      <h2 id="others" hidden>Other titles</h2>
+      <div id="grid" class="grid" role="list" aria-label="Titles"></div>
+    </div>
+    <div id="message"><p class="waiting">Loading…</p></div>
+  </div>
+  <div class="place" id="place" aria-hidden="true"><div><span></span><svg viewBox="0 0 44 56"><path d="M24 24l6-7 6 7zM24 32l6 7 6-7z"/></svg></div></div>
+</main>
+<main id="title" hidden></main>
+<main id="page" hidden></main>
+<div id="notice" role="status" hidden><p></p><button type="button">Dismiss</button></div>
+</body>
+</html>

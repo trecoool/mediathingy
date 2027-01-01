@@ -1,0 +1,116 @@
+# Settings checks: tabs, libraries, artwork, limits, main device, media folder; every change saved at once.
+import asyncio
+from browser import FF
+from checks import *
+HIDDEN="(await (await import('/backend.js')).backend.setup()).libraries.filter(l=>!l.shown).map(l=>l.id).join()"
+def box(v): return f"document.querySelector('#page [value={v}]')"
+NOTE="document.querySelector('#notice p').textContent"
+ASK="document.querySelector('dialog')"
+CHANGE="const i=document.querySelectorAll('[type=number]')[%d];i.value=%s;i.dispatchEvent(new Event('change'))"
+P="document.querySelector('[name=provider]')"
+MISSING=P+".closest('section').querySelector('.trouble').offsetWidth>0"
+async def settings(f,q="x",at=0):
+    await f.go("blank.html"); await f.go(f"index.html?sample={q}#/films"); await asyncio.sleep(.5); await f.js("location.hash='#/:settings'"); await until(f,"document.querySelector('[role=tab]')",6); await tab(f,at)
+async def saved(f): return await f.js(SETUP)
+async def main():
+  async with FF() as f:
+    # page
+    await f.size(390,844,2); await f.go("index.html?sample=x#/films"); await f.js("scrollTo(0,9000)"); await asyncio.sleep(.3); y=await f.js("return scrollY"); await f.js("document.querySelector('[href=\"#/:settings\"]').click()"); await asyncio.sleep(1.5)
+    r=await f.js("return [location.hash,document.querySelector('#page h1').innerText,document.activeElement.tagName]"); ok("settings from the icon",r==["#/:settings","Settings","H1"],r); await f.shot("n-settings")
+    r=await f.js("return document.getElementById('page').textContent"); ok("no first start text","same network" not in r and "whole folder" not in r and "several devices" not in r)
+    r=await f.js("return [document.getElementById('page').textContent,[...document.querySelectorAll('#page button')].map(b=>b.textContent)]"); ok("folder, choices, no Save, no Start",all(w in r[0] for w in("Media folder","/storage/emulated/0/Media","Send Only","Receive Only","Unchecked libraries are hidden: all their content is removed and queued for deletion.","Posters","only while this app is open")) and not {"Save","Start"}&set(r[1]),r)
+    ok("only posters and banners",await f.js("return [...document.querySelectorAll('[role=tabpanel]')][1].querySelectorAll('[type=checkbox]:not(:disabled)').length")==2)
+    await f.click("#page [value=shorts]"); await asyncio.sleep(3); await f.back(); await asyncio.sleep(.8); r=await f.js("return document.querySelector('#libraries .menu-items').textContent"); ok("back from settings, library hidden, same place","Short films" not in r and "Films" in r and "Series" in r and abs(await f.js("return scrollY")-y)<2,(r,y,await f.js("return scrollY")))
+    # tabs
+    await settings(f); STATE="return [[...document.querySelectorAll('[role=tab]')].map(t=>t.ariaSelected==='true'&&t.tabIndex===0),[...document.querySelectorAll('[role=tabpanel]')].map(p=>p.offsetWidth>0),document.activeElement.innerText,history.length]"; h=await f.js("return history.length")
+    await f.js("document.querySelector('[role=tab]').focus()"); at=lambda i,name:[[k==i for k in range(3)]]*2+[name,h]
+    for key,i,name in(("\uE014",1,"Downloads"),("\uE014",2,"Syncthing"),("\uE014",0,"Library"),("\uE012",2,"Syncthing"),("\uE011",0,"Library"),("\uE010",2,"Syncthing"),("\uE012",1,"Downloads")): await f.key(key); r=await f.js(STATE); ok(f"tabs by keyboard: {name}, nothing added to the back button",r==at(i,name),r)
+    await f.key("\uE004"); ok("Tab goes into the panel",await f.js("return document.activeElement.value")=="poster")
+    r=await f.js("return [...document.querySelectorAll('[role=tab]')].every(t=>{const p=document.getElementById(t.getAttribute('aria-controls'));return p.role==='tabpanel'&&p.getAttribute('aria-labelledby')===t.id})&&document.querySelector('[role=tablist]').ariaLabel==='Settings'"); ok("tabs and panels tied",r)
+    await tab(f,2); r=await f.js(STATE); ok("tab by tap",r[:2]==at(2,"")[:2] and r[3]==h,r); await f.back(); ok("one back leaves the settings",await f.js("return location.hash")=="#/films")
+    for q in("x","several,sends","eight"):
+      await settings(f,q)
+      for i in range(3): await tab(f,i); await fit(f,f"settings {q} tab {i+1}"); await f.size(360,640,2); r=await f.js("const b=[...document.querySelectorAll('[role=tab]')].map(t=>t.getBoundingClientRect());return [new Set(b.map(r=>r.top)).size,Math.max(...b.map(r=>r.height)),b[0].left>=0,b[2].right<=innerWidth]"); ok("tabs on one line, all on screen",r[0]==1 and r[1]<=48 and r[2:]==[True,True],r)
+    await f.size(390,844,2)
+    # saved after leaving at once
+    async def left(name,at,do,check,q="x",leave="history.back()"):
+      await settings(f,q,at); await f.js(do+";"+leave); await asyncio.sleep(1.8); r=await saved(f); there=await f.js("return location.hash"); ok("left at once, saved: "+name,check(r) and there=="#/films",(r,there))
+    hides=lambda id:lambda r:[l["id"] for l in r["libraries"] if not l["shown"]]==[id]
+    await left("library",0,box("shorts")+".click()",hides("shorts")); await left("posters",1,box("poster")+".click()",lambda r:r["artwork"]=={"poster":False,"banner":True}); await left("banners",1,box("banner")+".click()",lambda r:r["artwork"]=={"poster":True,"banner":False})
+    await left("space",1,CHANGE%(0,7.5),lambda r:r["keep_free"]==7.5); await left("delay",1,CHANGE%(1,72),lambda r:r["delete_delay"]==72); await left("main device",2,P+".value='OFFICE';"+P+".dispatchEvent(new Event('change'))",lambda r:r["provider"]=="OFFICE","several")
+    for how in("back button","Library"):
+      await settings(f,"x",1); await f.js("const i=document.querySelector('[type=number]');i.focus();i.select()"); await f.key("9"); await (f.back() if how=="back button" else f.click(".back")); await asyncio.sleep(1); r=await saved(f); ok(f"typed, left with {how}: saved",r["keep_free"]==9,r)
+    await settings(f,"x",1); await f.js(box("poster")+".click();history.back()"); await asyncio.sleep(.1); await f.js("location.hash='#/:settings'"); await until(f,box("poster"),6); ok("opened again at once: shows what was changed",not await f.js("return "+box("poster")+".checked"))
+    # hiding a library
+    await settings(f); k=await f.js("const s=await (await import('/backend.js')).backend.states();return Object.keys(s.videos).filter(p=>p.startsWith('films/')).length")
+    await f.click("#page [value=films]"); ok("hiding with picked videos: asks",await until(f,ASK,3)); r=await text(f,"dialog"); ok("how many, and when","Hide Films?" in r and k>1 and f"Its {k} videos and its artwork will be deleted after 24 h." in r and await f.js("return document.activeElement.innerText")=="Cancel",r); await fit(f,"hiding dialog",((360,640),(390,844))); await f.shot("h-dialog")
+    for how in("Cancel","Escape","Back"):
+      if how!="Cancel": await f.click("#page [value=films]"); await until(f,ASK,3)
+      if how=="Cancel": await press(f,"Cancel","dialog")
+      elif how=="Escape": await f.key("\uE00C")
+      else: await f.back()
+      await asyncio.sleep(.7); r=await f.js("return [!"+ASK+","+box("films")+".checked,"+HIDDEN+",location.hash]"); ok(how+": still shown, nothing saved",r==[True,True,"","#/:settings"],r)
+    await f.click("#page [value=films]"); await until(f,ASK,3); await press(f,"Hide","dialog"); await asyncio.sleep(.8); r=await f.js("return ["+box("films")+".checked,"+HIDDEN+","+NOTE+","+box("films")+".closest('label').innerText.replace(/\\s+/g,' ')]"); ok("confirmed: hidden, saved, still in the list",r==[False,"films","Saved.","Films Hidden"],r)
+    await f.click("#page [value=films]"); await asyncio.sleep(.8); r=await f.js("return [!"+ASK+","+box("films")+".checked,"+HIDDEN+"]"); ok("shown again: no question",r==[True,True,""],r)
+    await f.click("#page [value=shorts]"); await asyncio.sleep(.8); r=await f.js("return [!"+ASK+","+HIDDEN+"]"); ok("no picked video: no question",r==[True,"shorts"],r)
+    await settings(f); await f.js(CHANGE%(1,48)); await asyncio.sleep(.4); await f.click("#page [value=films]"); await until(f,ASK,3); ok("the delay just changed is told","after 48 h" in await text(f,"dialog")); await press(f,"Cancel","dialog")
+    await settings(f,"fail-states"); await f.click("#page [value=shorts]"); ok("picked videos unknown: asks",await until(f,ASK,3)); r=await text(f,"dialog"); ok("without a number","Its videos and its artwork will be deleted" in r,r); await press(f,"Cancel","dialog")
+    # fast changes
+    LOG="const {backend:b}=await import('/backend.js'),c=b.choose;window.calls=[];window.now=0;window.most=0;b.choose=async(...a)=>{calls.push(structuredClone(a));most=Math.max(most,++now);try{return await c(...a)}finally{now--}};"
+    await settings(f,"x",1); await f.js(LOG+f"const p={box('poster')},q={box('banner')};p.click();await new Promise(r=>setTimeout(r,100));q.click();p.click();q.click();p.click();q.click()"); r=await f.js("return ["+box("poster")+".checked,"+box("banner")+".checked]"); ok("shown at once",r==[False,False],r)
+    await asyncio.sleep(1.8); r=await f.js("return [calls.length,most,calls.at(-1),"+box("poster")+".checked,"+box("banner")+".checked,(await (await import('/backend.js')).backend.setup()).artwork]"); last={"poster":False,"banner":False}; ok("fast changes: one at a time, the last one saved",r==[2,1,[last,[]],False,False,last],r)
+    await tab(f,0); await f.js("calls.length=0;"+box("shorts")+".click();await new Promise(r=>setTimeout(r,60));document.querySelectorAll('[role=tab]')[1].click();"+box("poster")+".click()"); await asyncio.sleep(1.4); r=await saved(f); ok("library then artwork: both saved",r["artwork"]=={"poster":True,"banner":False} and hides("shorts")(r),r)
+    # failed saves
+    await settings(f,"fail-choose",1); await f.click("#page [value=poster]"); await asyncio.sleep(.8); r=await f.js("return ["+box("poster")+".checked,"+NOTE+"]"); ok("fail-choose: told, box back",r[0] and "did not answer" in r[1],r); await tab(f,0); await f.click("#page [value=shorts]"); await asyncio.sleep(.8); r=await f.js("return ["+box("shorts")+".checked,"+box("shorts")+".closest('label').innerText.includes('Hidden')]"); ok("the same for a library",r==[True,False],r)
+    await settings(f,"x",1); await f.js(LOG+"b.choose=(d=>(...a)=>calls.length?Promise.reject('Disk full.'):d(...a))(b.choose);"+box("poster")+".click();await new Promise(r=>setTimeout(r,100));"+box("banner")+".click()"); await asyncio.sleep(1.4); r=await f.js("return ["+box("poster")+".checked,"+box("banner")+".checked,"+NOTE+",(await b.setup()).artwork]".replace("await b.","await (await import('/backend.js')).backend.")); ok("second one failed: shows what the first saved",r==[False,True,"Disk full.",{"poster":False,"banner":True}],r)
+    # limits
+    await settings(f,"x",1); await f.js(CHANGE%(0,12.5)); await asyncio.sleep(.3); await f.js(CHANGE%(1,48)); await asyncio.sleep(.3); r=await saved(f); ok("limits saved","Saved" in await text(f,"#notice") and (r["keep_free"],r["delete_delay"])==(12.5,48) and "only while this app is open" in await text(f,"#page"),r)
+    val="return document.querySelectorAll('[type=number]')[%d].value"
+    await f.js(CHANGE%(1,40)); await asyncio.sleep(1.5); ok("shorter delay, nothing due: no question",(await saved(f))["delete_delay"]==40 and await f.js("return !"+ASK))
+    await f.js(CHANGE%(1,20)); ok("shorter delay: asks",await until(f,ASK,3)); r=await text(f,"dialog"); ok("files due at once only","Delete 2 files" in r and "Velvet" not in r and (await saved(f))["delete_delay"]==40,r); await f.shot("n-delay")
+    await press(f,"Cancel","dialog"); await asyncio.sleep(.5); ok("cancel: delay back",await f.js(val%1)=="40" and (await saved(f))["delete_delay"]==40 and await f.js("return location.hash")=="#/:settings")
+    await f.js(CHANGE%(1,20)); await until(f,ASK,3); await press(f,"Delete now","dialog"); await asyncio.sleep(.6); ok("confirmed: saved",await f.js(val%1)=="20" and (await saved(f))["delete_delay"]==20)
+    await f.js(CHANGE%(0,-3)); await asyncio.sleep(.3); ok("bad space refused",(await saved(f))["keep_free"]==12.5)
+    SLOW="const {backend:b}=await import('/backend.js'),l=b.limits;let n=0;b.limits=async(...a)=>{const k=n++;await new Promise(r=>setTimeout(r,900));%sreturn l(...a)};"; TYPE="const i=document.querySelectorAll('[type=number]')[%d];i.focus();i.select()"
+    await settings(f,"x",1); await f.js(SLOW%""); await f.js(TYPE%0); await f.key("7"); await f.js(TYPE%1); await f.key("4"); await until(f,NOTE+"==='Saved.'",4); await asyncio.sleep(.3); r=await f.js(val%1); await f.key("8"); r=[r,await f.js(val%1)]; ok("typing in one while the other is saved: kept",r==["4","48"],r); await f.js("document.activeElement.blur()"); await asyncio.sleep(1.3); r=await saved(f); ok("and saved in turn",(r["keep_free"],r["delete_delay"])==(7,48),r)
+    await settings(f,"x",1); await f.js(SLOW%"if(!k)throw 'Disk full.';"+CHANGE%(0,8)); await f.js(CHANGE%(1,30)); await until(f,NOTE+"==='Disk full.'",4); r=[await f.js(val%0),await f.js(val%1)]; ok("failed with a later change waiting: fields kept",r==["8","30"],r); await asyncio.sleep(1.3); r=await saved(f); ok("the later one says it all",(r["keep_free"],r["delete_delay"])==(8,30),r)
+    await settings(f,"fail-limits",1); await f.js(CHANGE%(0,12)); await asyncio.sleep(.3); ok("fail-limits: value back","did not answer" in await text(f,"#notice") and await f.js(val%0)=="5")
+    # tab Syncthing
+    await f.go("index.html?sample=fail-setup#/:settings"); await asyncio.sleep(1.4); r=await text(f,"#page"); ok("fail-setup","did not answer" in r and "Try again" in r and await f.js("return !document.querySelector('[role=tab]')"),r)
+    await settings(f,"fail-plan",2); await asyncio.sleep(.8); r=await text(f,"#page"); ok("fail-plan","did not answer" in r and "Try again" in r and "automatically" not in r,r)
+    await settings(f,"fail-folders",2); await f.click('[aria-label="Change the media folder"]'); await asyncio.sleep(.8); r=await text(f,"#page"); ok("fail-folders","did not answer" in r and "Try again" in r,r); await press(f,"Cancel",PANEL); ok("change of the folder left",await f.js("return !!document.querySelector('[aria-label=\"Change the media folder\"]')"))
+    await settings(f,"x",2); await asyncio.sleep(.8); r=await text(f,"#page"); ok("receives only: told","Set up this way automatically by Mediathingy." in r and "Currently not" not in r and "Main device" not in r,r)
+    await settings(f,"sends",2); await asyncio.sleep(.8); r=await text(f,"#page"); ok("can send: warned","⚠️ Currently not set up this way: deletions on this device could cause deletions on other devices." in r and "automatically" not in r,r)
+    await f.go("index.html?sample=x#/films"); await f.js("const {backend:b}=await import('/backend.js'),p=b.plan;b.plan=async(...a)=>({...await p(...a),blocking:window.solved?[]:['Something in the way.'],notices:['Good to know.']});location.hash='#/:settings'"); await asyncio.sleep(1); await tab(f,2); await until(f,"document.querySelector('.blocking')",4); r=await text(f,"#page"); ok("problems and notices visible","To solve first" in r and "Something in the way." in r and "Good to know." in r,r); await f.js("window.solved=1"); await press(f,"Check again","#page"); await asyncio.sleep(.8); r=await text(f,"#page"); ok("solved","Something" not in r and "Good to know." in r,r)
+    CLEAN="[...document.querySelectorAll('#page button')].some(b=>b.innerText==='Clean up…')"
+    await settings(f,"x",2); await asyncio.sleep(.8); ok("nothing to clean up: no button",not await f.js("return "+CLEAN))
+    await settings(f,"leftovers",2); ok("lines of others: told",await until(f,CLEAN,4) and "They have no effect." in await text(f,"#page")); await press(f,"Clean up","#page"); await until(f,ASK,3); r=await text(f,"dialog"); ok("every line listed","5 lines will be removed" in r and "// Former rules" in r and "#include shared.txt" in r,r); await fit(f,"cleaning dialog",((360,640),(390,844))); await f.shot("h-clean")
+    await press(f,"Cancel","dialog"); await asyncio.sleep(.7); ok("cancel: still there",await f.js("return !"+ASK+"&&"+CLEAN)); await press(f,"Clean up","#page"); await until(f,ASK,3); await press(f,"Remove","dialog"); await asyncio.sleep(1.5); ok("cleaned: button gone",await f.js("return !"+CLEAN) and "no effect" not in await text(f,"#page"))
+    await settings(f,"x",2); await f.click('[aria-label="Change the connection"]'); await f.js("document.querySelector('[type=password]').value='wrong'"); await press(f,"Connect",PANEL); await asyncio.sleep(.8); ok("key refused, form kept","refused" in await text(f,"#notice") and await f.js("return document.querySelector('[type=password]').value")=="wrong"); await press(f,"Cancel",PANEL); ok("change of the connection left",await f.js("return !document.querySelector('[type=password]')"))
+    await f.click('[aria-label="Change the connection"]'); await press(f,"Connect",PANEL); await asyncio.sleep(1.4); r=await f.js("return [!document.querySelector('[type=password]'),document.querySelector('[role=tab][aria-selected=true]').innerText]"); ok("saved key kept, same tab",r==[True,"Syncthing"],r)
+    # main device
+    ok("one other device: nothing asked",await f.js("return !"+P))
+    await settings(f,"several",2); r=await text(f,PANEL); ok("several: asks which one","Main device" in r and "Choose your main device: several devices share this folder." in r and "Used as the reference for what exists in the library. Files on this device that don't exist on it will be queued for deletion." in r and await f.js("return "+MISSING),r); r=await f.js("return [...document.querySelectorAll('[name=provider] option')].map(o=>o.innerText+(o.selected?'*':''))"); ok("none chosen yet",r==["Choose a device*","Living room","Office"],r); await f.shot("p-provider")
+    await f.js("window.sent=0;const {backend:b}=await import('/backend.js'),s=b.start;b.start=(...a)=>{sent++;return s(...a)}"); PICK=lambda v,at=0:f.js(f"const p=document.querySelectorAll('[name=provider]')[{at}];p.value='{v}';p.dispatchEvent(new Event('change'))")
+    await PICK("OFFICE"); await asyncio.sleep(.4); r=await f.js("return [sent,(await (await import('/backend.js')).backend.setup()).provider,"+MISSING+","+NOTE+"]"); ok("saved at once, no longer asked for",r==[0,"OFFICE",False,"Saved."],r)
+    await f.click(".back"); await asyncio.sleep(.5); await f.js("location.hash='#/:settings'"); await until(f,P,5); ok("opened again: kept",await f.js("return ["+P+".value,"+MISSING+"]")==["OFFICE",False])
+    await tab(f,2); await f.click('[aria-label="Change the media folder"]'); SAVE="[...document.querySelectorAll('#page button')].find(b=>b.innerText==='Save')"; await until(f,SAVE+"&&!"+SAVE+".disabled",5); await f.js("document.querySelectorAll('[type=radio]')[1].click()"); await asyncio.sleep(1); ok("folder that is elsewhere: refused",await f.js("return "+SAVE+".disabled") and "choose that same location" in await text(f,PANEL))
+    await f.js("const {backend:b}=await import('/backend.js');b.place=async()=>({place:'/storage/emulated/0/Notes',occupied:false})"); await f.click('[aria-label="Change the location"]'); await until(f,"!"+SAVE+".disabled",5); r=await f.js("return [...document.querySelectorAll('[name=provider]')].map(p=>p.value)"); ok("another folder: its own main device",sorted(r)==["","OFFICE"],r); mine=r.index("")
+    await press(f,"Save",PANEL); await asyncio.sleep(.5); ok("not saved without it",await f.js("return sent")==0 and not await f.js(f"return document.querySelectorAll('[name=provider]')[{mine}].checkValidity()")); await PICK("LIVING",mine); await asyncio.sleep(.4); r=await saved(f); ok("not saved for the folder in use",r["provider"]=="OFFICE",r)
+    await press(f,"Save",PANEL); await asyncio.sleep(2.5); r=await saved(f); ok("folder, location and device saved together",await f.js("return sent")==1 and (r["id"],r["place"],r["provider"])==("notes-1","/storage/emulated/0/Notes","LIVING"),r); r=await f.js("return [document.querySelector('[role=tab][aria-selected=true]').innerText,"+P+".value]"); ok("same tab, new values",r==["Syncthing","LIVING"],r)
+    await settings(f,"several,fail-provider",2); await PICK("OFFICE"); await asyncio.sleep(.4); r=await f.js("return ["+P+".value,"+MISSING+","+NOTE+"]"); ok("not saved: told, back to none",r[:2]==["",True] and "did not answer" in r[2],r)
+    # the folder in use saved again: one list of devices, the one of the page
+    LISTS="return document.querySelectorAll('[name=provider]').length"; CHANGING='[aria-label="Change the media folder"]'
+    await settings(f,"several",2); await f.click(CHANGING); await until(f,SAVE+"&&!"+SAVE+".disabled",5); ok("folder in use: no second list",await f.js(LISTS)==1); await f.js("window.sent=[];const {backend:b}=await import('/backend.js'),s=b.start;b.start=(...a)=>{sent.push(a[4]);return s(...a)}")
+    await press(f,"Save",PANEL); await asyncio.sleep(.5); r=await f.js("return [sent,document.activeElement===%s,%s,%s.validity.valid]"%(P,MISSING,P)); ok("no device yet: asked in the list of the page",r==[[],True,True,False],r)
+    await f.js(P+".value='LIVING';"+P+".dispatchEvent(new Event('change'))"); await asyncio.sleep(.5); await f.js(P+".value='OFFICE';"+P+".dispatchEvent(new Event('change'));"+SAVE+".click()"); await asyncio.sleep(2.5); r=[await f.js("return sent"),(await saved(f))["provider"],await f.js("return "+P+".value")]; ok("then saved with the device chosen last",r==[["OFFICE"],"OFFICE","OFFICE"],r)
+    await f.go("index.html?sample=several#/films"); await f.js("const {backend:b}=await import('/backend.js'),s=b.setup;b.setup=async()=>({...await s(),providers:[]});location.hash='#/:settings'"); await until(f,"document.querySelector('[role=tab]')",6); await tab(f,2); r=await f.js(LISTS); await f.click(CHANGING); await until(f,SAVE+"&&!"+SAVE+".disabled",5); ok("no list on the page: the form has it",[r,await f.js(LISTS)]==[0,1],r)
+    # left during a save
+    CONNECT="[...document.querySelectorAll('#page button')].find(b=>b.offsetWidth&&b.innerText==='Connect')"; SENT="const {backend:b}=await import('/backend.js'),s=b.%s;window.sent=0;b.%s=(...a)=>s(...a).finally(()=>sent++);"
+    for form,go,call in((CHANGING,SAVE,"start"),('[aria-label="Change the connection"]',CONNECT,"connect")):
+      await settings(f,"x",2); await f.click(form); await until(f,go+"&&!"+go+".disabled",5); await f.js(SENT%(call,call)+go+".click();history.back()"); there=await until(f,"sent",5); await asyncio.sleep(1); r=await f.js("return [location.hash,document.getElementById('page').hidden,document.getElementById('library').hidden,document.title]"); ok(f"left during {call}: the settings stay closed",there and r==["#/films",True,False,"Mediathingy"],r)
+    # the folder saved after changes in the other tabs
+    await settings(f,"x",2); await f.click('[aria-label="Change the media folder"]'); await until(f,SAVE+"&&!"+SAVE+".disabled",5); await tab(f,0); await f.click("#page [value=shorts]"); await tab(f,1); await f.click("#page [value=poster]"); await asyncio.sleep(.8); await tab(f,2)
+    await f.js(box("banner")+".click();"+SAVE+".click()"); await asyncio.sleep(3); r=await saved(f); ok("folder saved: later choices kept",r["artwork"]=={"poster":False,"banner":False} and hides("shorts")(r),r)
+    await f.js("localStorage.clear()"); print([l for l in f.logs if '"core"' not in l])
+run(main)

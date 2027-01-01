@@ -1,0 +1,69 @@
+# Package for Ubuntu 24.04 and its kin, uploaded as the "deb" artifact.
+name: linux
+
+on:
+  push:
+    branches: [main]
+    paths: ["ui/**", "core/**", "src-tauri/**", ".github/workflows/linux.yml"]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TAURI_CLI: 2.13.1
+  TAURI_CLI_SHA256: a7ce5f42f83c7c6d943b64497969a36d496ca7a10f5be1c4e231e4c29684a245
+
+jobs:
+  deb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: linux-${{ hashFiles('src-tauri/Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            linux-${{ hashFiles('src-tauri/Cargo.lock') }}-
+            linux-
+
+      - name: Tools
+        run: |
+          curl -fsSL "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$TAURI_CLI/cargo-tauri-x86_64-unknown-linux-gnu.tgz" -o "$RUNNER_TEMP/cli.tgz"
+          echo "$TAURI_CLI_SHA256  $RUNNER_TEMP/cli.tgz" | sha256sum -c
+          tar xzf "$RUNNER_TEMP/cli.tgz" -C ~/.cargo/bin
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev
+
+      - name: Lint
+        working-directory: src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test
+        working-directory: src-tauri
+        run: cargo test --locked
+
+      - name: Build
+        run: |
+          rm -rf src-tauri/target/release/bundle # the cache can hold the package of another version
+          cargo tauri build --ci --bundles deb -- --locked
+
+      - name: Check and collect
+        run: |
+          mkdir out && cp src-tauri/target/release/bundle/deb/*.deb out/mediathingy.deb
+          dpkg-deb --info out/mediathingy.deb && dpkg-deb --contents out/mediathingy.deb
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb
+          path: out/mediathingy.deb
+          retention-days: 14
