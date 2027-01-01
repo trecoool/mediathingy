@@ -1,5 +1,5 @@
 //! The media folder on this device, through the access given in the system's folder picker.
-use super::{is_in_use, seconds, Picked};
+use super::{is_in_use, listing, removing, seconds, Picked};
 use crate::common::{lock, text, Res};
 use crate::parallel;
 use mediathingy_core::place::{from_tree, internal};
@@ -26,6 +26,16 @@ pub struct Root {
     app: AppHandle,
     uri: FsUri,
     place: String,
+}
+
+/// A folder seen by `remove_empty_folders`.
+struct Dir {
+    uri: FsUri,
+    path: String,
+    /// Its place among the others.
+    parent: usize,
+    /// How many entries it has, hidden ones included.
+    holds: usize,
 }
 
 /// None when cancelled. Nothing is kept until it is accepted.
@@ -151,6 +161,7 @@ impl Root {
 
     /// Every file of the folder, without those of Syncthing and of the system. Fails if any part cannot be read.
     pub fn walk(&self) -> Res<Vec<Local>> {
+        let _listing = listing();
         let fs = self.app.android_fs();
         let options = EntryOptions { uri: true, name: true, len: true, last_modified: true, ..EntryOptions::NONE };
         let (mut level, mut files) = (vec![(String::new(), self.uri.clone())], Vec::new());
@@ -191,6 +202,45 @@ impl Root {
             Ok(Entry::File { .. }) => fs.remove_file(&uri).map_err(|_| "Android refused to delete it".into()),
             Ok(_) => Err("It is a folder".into()),
             Err(_) => self.check_access(),
+        }
+    }
+
+    /// The deepest first. Never one that is `spared` or hidden, nor the media folder itself.
+    /// Best effort: what cannot be read or removed stays.
+    pub fn remove_empty_folders(&self, spared: &dyn Fn(&str) -> bool) {
+        let fs = self.app.android_fs();
+        let options = EntryOptions { uri: true, name: true, ..EntryOptions::NONE };
+        let (mut dirs, mut next) = (vec![Dir { uri: self.uri.clone(), path: String::new(), parent: 0, holds: 1 }], 0);
+        while next < dirs.len() {
+            let listed = parallel::map(&dirs[next..], |dir| fs.read_dir_with_options(&dir.uri, options));
+            let first = std::mem::replace(&mut next, dirs.len());
+            for (at, entries) in (first..).zip(listed) {
+                // One that cannot be read passes for a full one.
+                let Ok(entries) = entries else { continue };
+                dirs[at].holds = entries.len();
+                for entry in entries {
+                    if let OptionalEntry::Dir { uri: Some(uri), name: Some(name), .. } = entry {
+                        if !name.starts_with('.') {
+                            let path = format!("{}{name}", dirs[at].path);
+                            dirs.push(Dir { uri, path: path + "/", parent: at, holds: 1 });
+                        }
+                    }
+                }
+            }
+        }
+        let _removing = removing();
+        for at in (1..dirs.len()).rev() {
+            let Dir { uri, path, parent, holds } = &dirs[at];
+            let parent = *parent;
+            if *holds > 0 || spared(path.trim_end_matches('/')) {
+                continue;
+            }
+            // Looked at again just before: Android deletes a folder with all it holds, and the check of `remove_dir`
+            // passes when the system does not answer. This one then fails.
+            let is_empty = fs.read_dir_with_options(uri, options).is_ok_and(|entries| entries.is_empty());
+            if is_empty && fs.remove_dir(uri).is_ok() {
+                dirs[parent].holds -= 1;
+            }
         }
     }
 

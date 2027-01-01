@@ -21,7 +21,8 @@ export function begin() {
   look();
 }
 
-const settled = () => Object.values(states?.videos ?? {}).every(({ state }) => state === "here");
+/** Nothing is on its way, here or out. */
+const settled = () => !states?.going && Object.values(states?.videos ?? {}).every(({ state }) => state === "here");
 
 /** Text about what prevents the changes from being applied, "" if nothing does. */
 export function trouble() {

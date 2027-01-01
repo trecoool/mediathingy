@@ -30,5 +30,5 @@ pub use choices::Choices;
 pub use db::Db;
 pub use error::Error;
 pub use rows::{Detail, Group, Row, Video};
-pub use sweep::sweep;
+pub use sweep::{in_force, sweep};
 pub use update::Source;

@@ -70,6 +70,11 @@ impl Choices {
         self.queue.values().map(|entry| entry.due(delay)).min()
     }
 
+    /// How many files go at the next check, without those that failed.
+    pub fn going(&self, delay: i64, time: i64) -> usize {
+        self.queue.values().filter(|entry| entry.error.is_empty() && entry.due(delay) <= time).count()
+    }
+
     /// Files that the user keeps, some maybe gone.
     pub fn kept(&self) -> &BTreeSet<String> {
         &self.kept
@@ -93,7 +98,7 @@ impl Choices {
             }
             (entry.asked, entry.unmatched) = (asked, !asked);
             if now {
-                entry.since = None;
+                (entry.since, entry.error) = (None, String::new());
             }
         }
         Ok(())

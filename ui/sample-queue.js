@@ -8,7 +8,7 @@ const long = "films/The Extraordinary and Mostly Accurate Account of the Clockma
 const file = (path, size, more) => ({ path, size, ...more });
 let queued = bare ? [] : [
   file("films/Velvet Comets (1988)/Velvet Comets (1988).mkv", 4.1e9, { since: now() - 19 * 3600, problem: "", only_copy: true }),
-  file("films/Salted Tides (1990)/Salted Tides (1990).mkv", 2.6e9, { since: now() - 30 * 3600, problem: "", only_copy: null }),
+  file("films/Salted Tides (1990)/Salted Tides (1990).mkv", 2.6e9, { since: now() - 23.5 * 3600, problem: "", only_copy: null }),
   file(`${long}.mkv`, 9.4e9, { since: now() - 26 * 3600, problem: "permission denied", only_copy: false }),
 ];
 const used = mode("used");
@@ -29,11 +29,20 @@ function match() {
   enqueue(unmatched.splice(0).slice(1));
 }
 
-const current = () => queued = queued.filter(({ gone }) => !(gone < now()));
-export const queuedCount = () => current().length;
+const dueOf = ({ since, sooner }) => since + (sooner ? 0 : deleteDelay() * 3600);
+const isGoing = file => !file.problem && dueOf(file) <= now();
+
+/** Without the files deleted meanwhile. */
+function current() {
+  const over = file => !mode("stopped") && isGoing(file) && dueOf(file) + SWEEP < now();
+  if (mode("stuck")) for (const file of queued.filter(over)) file.problem = "permission denied";
+  return queued = queued.filter(file => !over(file));
+}
+
+export const counts = () => ({ queued: current().length, going: current().filter(isGoing).length });
 
 export function enqueue(files, sooner) {
-  queued.push(...files.map(({ path, size, only_copy = false }) => file(path, size, { only_copy, since: now(), problem: "", gone: sooner ? now() + SWEEP : undefined })));
+  queued.push(...files.map(({ path, size, only_copy = false }) => file(path, size, { only_copy, since: now(), problem: "", sooner })));
 }
 
 /** Takes files out of the queue, and tells which ones were there. */
@@ -51,8 +60,10 @@ function deleteFiles(paths, sooner) {
 
 function list() {
   match();
-  const deleting = current().map(({ path, size, since, problem, only_copy, gone }) =>
-    ({ path, size, problem, only_copy, due: Math.round(gone ? now() : since + deleteDelay() * 3600) }));
+  const deleting = current().map(file => {
+    const { path, size, problem, only_copy } = file;
+    return { path, size, problem, only_copy, due: Math.floor(dueOf(file)) };
+  });
   return { problem: "", matching: unmatched.length ? "Checking that the file list of “Living room” is complete. Takes about 5 minutes while it is connected" : null, deleting, kept, unmatched };
 }
 

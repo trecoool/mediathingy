@@ -1,5 +1,5 @@
 //! The media folder on a computer. Inside it, a symbolic link is never followed: what it leads to is not ours.
-use super::{is_in_use, seconds, Picked};
+use super::{is_in_use, listing, removing, seconds, Picked};
 use crate::common::{text, Res};
 use crate::{outside, parallel};
 use gtk::prelude::*;
@@ -170,6 +170,7 @@ impl Root {
 
     /// Every file of the folder, without those of Syncthing and of the system. Fails if any part cannot be read.
     pub fn walk(&self) -> Res<Vec<Local>> {
+        let _listing = listing();
         self.check_access()?;
         let (mut level, mut files) = (vec![String::new()], Vec::new());
         while !level.is_empty() {
@@ -217,6 +218,25 @@ impl Root {
         match self.own(path)? {
             Some((full, _)) => fs::remove_file(full).map_err(|e| format!("It could not be deleted: {e}")),
             None => Ok(()),
+        }
+    }
+
+    /// The deepest first. Never one that is `spared`, hidden or behind a link, nor the media folder itself.
+    /// Best effort: what cannot be read or removed stays.
+    pub fn remove_empty_folders(&self, spared: &dyn Fn(&str) -> bool) {
+        let (mut folders, mut next) = (vec![String::new()], 0);
+        while next < folders.len() {
+            let listed = parallel::map(&folders[next..], |folder| self.entries(folder).unwrap_or_default());
+            next = folders.len();
+            let inside = listed.into_iter().flatten().filter(|(_, data)| data.is_dir());
+            folders.extend(inside.map(|(path, _)| path + "/"));
+        }
+        let _removing = removing();
+        for folder in folders[1..].iter().rev().map(|folder| folder.trim_end_matches('/')) {
+            if !spared(folder) {
+                // Refuses a folder that holds anything.
+                let _ = fs::remove_dir(Path::new(&self.place).join(folder));
+            }
         }
     }
 

@@ -8,6 +8,7 @@
 //   leftovers (lines of others in the ignore list),
 //   eight (libraries, some with a long name), scanning (Syncthing checks the folder, nothing starts),
 //   none (empty deletion queue), many (thousands of them),
+//   stuck (no file can be deleted),
 //   stopped (Syncthing does not answer), paused (the folder is, in Syncthing), full (no space left for a tick)
 const modes = new Set((new URLSearchParams(location.search).get("sample") ?? "").split(","));
 

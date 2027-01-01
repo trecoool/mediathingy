@@ -7,9 +7,9 @@ use crate::syncthing::Link;
 use crate::{settings, states, store};
 use mediathingy_core::ignore::{read, Block, List};
 use mediathingy_core::provider::Watch;
-use mediathingy_core::{apply, clean, sweep, Choices, Error, Folder};
+use mediathingy_core::{apply, clean, in_force, sweep, Choices, Error, Folder};
 use serde::Deserialize;
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -176,16 +176,19 @@ impl Worker {
 
     fn run(&self, app: &AppHandle, work: &Receiver<()>) {
         let mut matching = Matching::default();
+        // Empty folders may be there: at first, those of an earlier time.
+        let mut untidy = true;
         loop {
-            let _ = work.recv_timeout(self.sleep(app, matching.waiting));
+            let _ = work.recv_timeout(self.sleep(app, matching.waiting || untidy));
             let turn = self.turn();
             if self.now().pending && self.apply(app).is_err() {
                 continue;
             }
-            self.sweep(app, &mut matching.watch);
+            untidy |= self.sweep(app, &mut matching.watch);
             drop(turn);
             // Without the turn: it can last, and the page does not wait for it.
             if settings::get(app).started {
+                untidy = untidy && self.tidy(app).is_err();
                 let result = matching.run(app);
                 lock(&self.now).matching = result.err().unwrap_or_default();
             }
@@ -193,17 +196,29 @@ impl Worker {
     }
 
     /// Until the next try or the next deletion. Not in one go: the clock can change, the device can sleep.
-    fn sleep(&self, app: &AppHandle, matching: bool) -> Duration {
+    fn sleep(&self, app: &AppHandle, unfinished: bool) -> Duration {
         let now = self.now();
-        let waiting = now.pending || matching;
+        let waiting = now.pending || unfinished;
         let due = now.choices.and_then(|c| c.next_due(settings::get(app).delay()));
         let wait = due.map_or(LONGEST_SLEEP, |due| due.saturating_sub(time()).max(0) as u64);
         Duration::from_secs(if waiting { RETRY } else { wait.clamp(RETRY, LONGEST_SLEEP) })
     }
 
-    /// Deletes what is due. Tried again later when Syncthing does not answer.
-    fn sweep(&self, app: &AppHandle, watch: &mut Watch) {
-        let (Some(mut choices), Ok(folder)) = (self.now().choices, synced(app)) else { return };
+    /// Removes the empty folders. Only while Syncthing is idle: a download creates its folder just before its file.
+    /// Syncthing takes one that the list lets in for a deletion by the user: it stays.
+    fn tidy(&self, app: &AppHandle) -> Res<()> {
+        let (choices, folder) = (self.choices(app)?, synced(app)?);
+        in_force(&choices, &folder).map_err(text)?;
+        if states::status(app, &folder.id)?.0 != "idle" {
+            return Err("Syncthing is busy".into());
+        }
+        folder.root.remove_empty_folders(&|path| choices.block().lets_in(path));
+        Ok(())
+    }
+
+    /// Deletes what is due, and tells whether anything was. Tried again later when Syncthing does not answer.
+    fn sweep(&self, app: &AppHandle, watch: &mut Watch) -> bool {
+        let (Some(mut choices), Ok(folder)) = (self.now().choices, synced(app)) else { return false };
         // The turn is held meanwhile, for one question per file.
         let folder = Synced { link: folder.link.quick(), ..folder };
         let shared = |path: &str| folder.is_shared(path);
@@ -214,8 +229,10 @@ impl Worker {
             let sends = sends.get_or_init(check).clone()?;
             folder.root.file(path)?.map_or(Ok(false), |file| folder.has_match(&file, let_in, sends))
         };
+        let deleted = Cell::new(false);
         let delete = |path: &str| -> Res<()> {
             folder.root.delete(path)?;
+            deleted.set(true);
             states::forget(app, path);
             Ok(())
         };
@@ -225,5 +242,6 @@ impl Worker {
         // Files found on another device were ticked, or the list was changed by someone else: it is written again.
         now.pending |= *choices.block() != block || result == Err(Error::NotApplied);
         now.choices = Some(choices);
+        deleted.get()
     }
 }

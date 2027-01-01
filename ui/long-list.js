@@ -4,7 +4,8 @@ import { number } from "./format.js";
 
 const PART = 200;
 
-export function longList(items, row, className) {
+/** `length` = how many to draw at first, at least a part. */
+export function longList(items, row, className, length = PART) {
   const list = el("ul", { className }), more = button();
   let shown = 0;
   more.onclick = () => {
@@ -13,12 +14,12 @@ export function longList(items, row, className) {
     list.children[next].tabIndex = -1;
     list.children[next].focus({ preventScroll: true });
   };
-  function draw() {
-    list.append(...items.slice(shown, shown + PART).map(row));
-    shown += PART;
+  function draw(part = PART) {
+    list.append(...items.slice(shown, shown + part).map(row));
+    shown += part;
     more.hidden = shown >= items.length;
     more.textContent = `Show more (${number(items.length - shown)} left)`;
   }
-  draw();
+  draw(Math.max(length, PART));
   return [list, more];
 }

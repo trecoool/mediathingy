@@ -5,9 +5,10 @@ import { amount, fileName, folderOf, size, total } from "./format.js";
 import { longList } from "./long-list.js";
 import { working } from "./messages.js";
 
-/** `acts` = [{ label, concerns(file), act(files) }], one button each. `status(file)` tells more about a file. */
-export function selection(files, acts, status) {
-  const chosen = new Set(), rows = el("div", { className: "step" }), bar = selectionBar(files, chosen, acts, rows);
+/** `acts` = [{ label, concerns(file), act(files) }], one button each. `status(file)` tells more about a file.
+ *  `old` = the selection it replaces, whose chosen files and length are kept. */
+export function selection(files, acts, status, old) {
+  const chosen = new Set(files.map(({ path }) => path).filter(path => old?.chosen.has(path))), rows = el("div", { className: "step" }), bar = selectionBar(files, chosen, acts, rows);
   const row = file => {
     const input = el("input", { type: "checkbox", value: file.path, checked: chosen.has(file.path) });
     input.onchange = () => {
@@ -18,9 +19,9 @@ export function selection(files, acts, status) {
     return el("li", {}, option(input, fileName(file.path), folderOf(file.path),
       el("span", {}, facts, file.only_copy && [facts && " · ", el("strong", { textContent: "Only copy" })].filter(Boolean))));
   };
-  const [drawn, more] = longList(files, row, "queue deletions");
+  const [drawn, more] = longList(files, row, "queue deletions", old?.length());
   rows.append(panel(drawn), more);
-  return el("div", { className: "step" }, bar.node, rows);
+  return { node: el("div", { className: "step" }, bar.node, rows), chosen, length: () => drawn.children.length };
 }
 
 /** Selects among all the files, also those not drawn yet. */

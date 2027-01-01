@@ -1,9 +1,19 @@
-//! Deletes the queued files whose delay is over. The only code that deletes.
+//! Deletes the queued files whose delay is over. The only code that deletes files.
 use crate::apply::Folder;
 use crate::choices::Choices;
 use crate::error::Error;
 use crate::ignore::compose;
 use crate::queue::Entry;
+
+/// Fails unless the list in force is exactly the one of the choices.
+pub fn in_force(choices: &Choices, folder: &dyn Folder) -> Result<(), Error> {
+    let list = folder.list().map_err(Error::Source)?;
+    let lines = list.lines()?;
+    if choices.taking_away || choices.resume || compose(lines, &choices.block)? != lines {
+        return Err(Error::NotApplied);
+    }
+    Ok(())
+}
 
 /// Refused as a whole unless the list in force is exactly the one of the choices.
 ///
@@ -26,11 +36,7 @@ pub fn sweep(
     if choices.next_due(delay).is_none_or(|due| due > time) {
         return Ok(());
     }
-    let list = folder.list().map_err(Error::Source)?;
-    let lines = list.lines()?;
-    if choices.taking_away || choices.resume || compose(lines, &choices.block)? != lines {
-        return Err(Error::NotApplied);
-    }
+    in_force(choices, folder)?;
     let mut matched = Vec::new();
     choices.queue.retain(|path, entry| {
         if !entry.can_go(&choices.block, path) {

@@ -2,6 +2,7 @@
 use crate::common::Res;
 use crate::settings;
 use serde::Serialize;
+use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::AppHandle;
 
@@ -13,6 +14,17 @@ pub use android::*;
 mod desktop;
 #[cfg(not(target_os = "android"))]
 pub use desktop::*;
+
+/// A folder removed while the media folder is being listed would make the listing fail.
+static TREE: RwLock<()> = RwLock::new(());
+
+fn listing() -> RwLockReadGuard<'static, ()> {
+    TREE.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn removing() -> RwLockWriteGuard<'static, ()> {
+    TREE.write().unwrap_or_else(PoisonError::into_inner)
+}
 
 #[derive(Serialize)]
 pub struct Picked {

@@ -149,3 +149,35 @@ fn deleting() {
     assert!(sample.root.delete("Films/A").is_err());
     assert!(sample.at("media/Films/A/a.srt").exists());
 }
+
+#[test]
+fn removing_empty_folders() {
+    let sample = Sample::new();
+    for folder in ["Kids/Show/Season 1", "Kids/Show/Season 2", "Films/B", "Films/spared", ".stfolder/in", ".hidden"] {
+        fs::create_dir_all(sample.at("media").join(folder)).unwrap();
+    }
+    sample.write("media/Mangas/A/.syncthing.a.mkv.tmp");
+    fs::create_dir(sample.at("other/empty")).unwrap();
+    sample.link("other", "media/Films/Linked");
+    fs::create_dir(sample.at("media/Links")).unwrap();
+    sample.link("other/empty", "media/Links/empty");
+    sample.root.remove_empty_folders(&|path| path == "Films/spared");
+    for gone in ["Kids", "Films/B"] {
+        assert!(!sample.at("media").join(gone).exists(), "{gone}");
+    }
+    for path in ["Films/spared", ".stfolder/in", ".hidden", "Mangas/A/.syncthing.a.mkv.tmp", "Links/empty"] {
+        assert!(sample.at("media").join(path).exists(), "{path}");
+    }
+    assert!(sample.at("other/empty").exists());
+    assert_eq!(sample.walked(), FILES);
+}
+
+#[test]
+fn the_media_folder_itself_stays() {
+    let sample = Sample::new();
+    fs::remove_dir_all(sample.at("media")).unwrap();
+    fs::create_dir_all(sample.at("media/Films/A")).unwrap();
+    sample.root.remove_empty_folders(&|_| false);
+    assert!(!sample.at("media/Films").exists());
+    assert!(sample.at("media").exists());
+}

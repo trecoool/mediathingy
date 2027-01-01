@@ -1,6 +1,6 @@
 // Invented ticks and downloads for the sample library: a video waits, loads for some seconds, then is here.
 import { answer, mode } from "./sample-mode.js";
-import { enqueue, queuedCount, unqueue } from "./sample-queue.js";
+import { counts, enqueue, unqueue } from "./sample-queue.js";
 import { deleteDelay } from "./sample-setup.js";
 
 const WAITING = 2500, LOADING = 6000, BETWEEN = 700, ROOM = 120e9;
@@ -59,7 +59,7 @@ export function stateCalls({ details, find }) {
     }
     const moving = Object.values(videos).some(({ state }) => state !== "here");
     const added = [...begun].filter(([, start]) => start).length;
-    return { folder: paused ? "paused" : moving ? ["stopped", "scanning"].find(mode) ?? "syncing" : "", problem: "", free: ROOM - added * 2e9, queued: queuedCount(), titles, groups, videos };
+    return { folder: paused ? "paused" : moving || counts().going ? ["stopped", "scanning"].find(mode) ?? "syncing" : "", problem: "", free: ROOM - added * 2e9, ...counts(), titles, groups, videos };
   }
 
   function tick(units) {

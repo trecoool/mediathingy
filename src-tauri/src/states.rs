@@ -5,7 +5,7 @@ use crate::library;
 use crate::settings;
 use crate::space;
 use crate::syncthing::Link;
-use crate::worker::Worker;
+use crate::worker::{time, Worker};
 use mediathingy_core::ignore::{Block, Ticks};
 use mediathingy_core::marks::{marks, ticked, Marks, OnDisk};
 use mediathingy_core::names::is_video;
@@ -22,6 +22,8 @@ pub struct States {
     problem: String,
     free: Option<u64>,
     queued: usize,
+    /// Of these, the ones that go at the next check.
+    going: usize,
     #[serde(flatten)]
     marks: Marks,
 }
@@ -130,8 +132,9 @@ pub fn states(app: AppHandle) -> Res<States> {
         Err(e) => (HashSet::new(), e),
     };
     let (mut folder, mut error) = status(&app, &settings.folder).unwrap_or_else(|e| ("error", e));
+    let going = now.choices.as_ref().map_or(0, |c| c.going(settings.delay(), time()));
     // With nothing to wait for, the rest does not matter.
-    if folder != "paused" && !now.pending && wanted.iter().all(|video| here.contains(*video)) {
+    if folder != "paused" && !now.pending && going == 0 && wanted.iter().all(|video| here.contains(*video)) {
         (folder, error) = ("", String::new());
     }
     let runs = !["stopped", "paused"].contains(&folder);
@@ -148,6 +151,7 @@ pub fn states(app: AppHandle) -> Res<States> {
         problem: [unreadable, applying, error].into_iter().find(|p| !p.is_empty()).unwrap_or_default(),
         free: space::free(&settings),
         queued: now.choices.as_ref().map_or(0, |c| c.queue().len()),
+        going,
         marks: marks(&titles, ticks, &|video| on_disk(video, &here, &coming)),
     })
 }

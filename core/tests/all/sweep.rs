@@ -51,6 +51,7 @@ fn waits_for_the_delay() {
     let fake = applied();
     assert_eq!(run(&fake, 149, DELAY, ""), (Ok(()), vec![]));
     assert_eq!(queued(&fake), [A, B]);
+    assert_eq!([149, 150].map(|time| fake.saved.borrow().going(DELAY, time)), [0, 2]);
     assert_eq!(run(&fake, 149, 49, ""), (Ok(()), vec![A.into(), B.into()]), "the delay was changed");
     assert!(queued(&fake).is_empty());
 }
@@ -69,6 +70,9 @@ fn a_failure_is_recorded_and_tried_again() {
     assert_eq!(run(&fake, 150, DELAY, A), (Ok(()), vec![A.into(), B.into()]));
     assert_eq!(queued(&fake), [A]);
     assert_eq!(fake.saved.borrow().queue()[A].error, "in use");
+    assert_eq!(fake.saved.borrow().going(DELAY, 150), 0, "told as a failure");
+    edit(&fake, |choices| choices.delete_files(&[A.into()], true, 150).unwrap());
+    assert_eq!(fake.saved.borrow().going(DELAY, 150), 1, "asked again by the user");
     assert_eq!(run(&fake, 151, DELAY, ""), (Ok(()), vec![A.into()]));
     assert!(queued(&fake).is_empty());
 }

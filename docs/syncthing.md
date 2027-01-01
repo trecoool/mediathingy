@@ -10,7 +10,7 @@ Checked in the v2.1.0 source or on a running v2.2.0.
 - `GET /rest/db/ignores` works while paused. `expanded` has `#include` resolved.
 - `PATCH` on a folder resets the fields that have a default: send the whole folder back. Any change restarts the folder, and its scan.
 - With `copiers: 1`, downloads of two files hardly overlap (read in the source, not tried).
-- Ignored files deleted locally are not propagated.
+- Ignored files and folders deleted locally are not propagated, nor counted as local changes. A download creates the folders it lacks, ignored ones too.
 - HTTPS comes with a self-signed certificate: accept it for the configured local address only.
 
 **Index**
