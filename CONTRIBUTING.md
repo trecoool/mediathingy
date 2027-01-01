@@ -47,8 +47,9 @@ Known limits:
 
 ## Build, test, release
 
-- Builds run on GitHub Actions, with `--locked`: after a dependency change, commit the lock file too. `src-tauri/` is tested only there, by `linux.yml`.
-- **Try a branch on a phone:** `gh workflow run android.yml --ref <branch>`, `tools/fetch-apk.sh <run id> <dir>`, `adb install -r`.
+- **Build here:** `tools/build.sh [test] [deb] [apk]`, all by default; its head tells what it needs. It works in `~/.cache/mediathingy/build` and leaves the packages in `out/` there. The APK needs the signing key in `private/`.
+- GitHub Actions does the same on `main` and for a release. Everything builds with `--locked`: after a dependency change, commit the lock file too.
+- **Try it on a phone:** `tools/build.sh apk`, then `adb install -r`. Without the key: `gh workflow run android.yml --ref <branch>`, `tools/fetch-apk.sh <run id> <dir>`.
 - **Interface:** `python3 -m http.server -d ui`, with sample data. A call added to `ui/backend.js` is added to `ui/sample.js`.
 - **Page tests:** `python3 ui-tests/run.py`, in headless Firefox (needs Python `websockets`). Not in CI.
 - **Release:** raise `version` in `src-tauri/tauri.conf.json`, push, then push the tag `v<version>`. Write the notes of the draft, publish it. Every APK must have the same signing key (repository secrets), or phones refuse the update.
